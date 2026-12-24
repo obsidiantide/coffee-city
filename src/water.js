@@ -1,6 +1,17 @@
 import * as THREE from 'three';
 import { U } from './city-material.js';
 
+// smooth value noise, 64 cells across, prepared once instead of being computed for every pixel
+function noiseTexture(cells = 64, size = 512) {
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const grid = Float32Array.from({ length: cells * cells }, rnd), data = new Uint8Array(size * size), step = cells / size, at = (x, y) => grid[(y % cells) * cells + (x % cells)];
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = i * step, y = j * step, a = Math.floor(x), b = Math.floor(y); let u = x - a, v = y - b; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+    data[j * size + i] = 255 * ((at(a, b) * (1 - u) + at(a + 1, b) * u) * (1 - v) + (at(a, b + 1) * (1 - u) + at(a + 1, b + 1) * u) * v);
+  }
+  const t = new THREE.DataTexture(data, size, size, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+
 // The coffee the city stands in: a mirror with slow swirls, foam along the quays,
 // a colour that spreads from the pouring cezve, and rings where something falls in.
 export function createWater(renderer, scene, R = 51.6) {
@@ -9,17 +20,16 @@ export function createWater(renderer, scene, R = 51.6) {
   const uniforms = {
     ...U, uMirror: { value: target.texture }, uMatrix: { value: matrix }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color() },
     uFrom: { value: new THREE.Color('#4a200a') }, uTo: { value: new THREE.Color('#4a200a') }, uFoamA: { value: new THREE.Color('#c98d55') }, uFoamB: { value: new THREE.Color('#c98d55') },
-    uDrop: { value: new THREE.Vector3(0, 0, 9) }, uAmbient: { value: new THREE.Color('#fff') }, uFog: { value: new THREE.Color() }, uFogDensity: { value: .004 }, uReflect: { value: 1 },
+    uNoise: { value: noiseTexture() }, uDrop: { value: new THREE.Vector3(0, 0, 9) }, uAmbient: { value: new THREE.Color('#fff') }, uFog: { value: new THREE.Color() }, uFogDensity: { value: .004 }, uReflect: { value: 1 },
   };
   const mat = new THREE.ShaderMaterial({ uniforms,
     vertexShader: /* glsl */`
       uniform mat4 uMatrix; varying vec4 vMirror; varying vec3 vPos; varying float vDepth;
       void main(){ vec4 w = modelMatrix * vec4(position, 1.); vPos = w.xyz; vMirror = uMatrix * w; vec4 v = viewMatrix * w; vDepth = -v.z; gl_Position = projectionMatrix * v; }`,
     fragmentShader: /* glsl */`
-      uniform sampler2D uMirror, uMap; uniform float uTime, uNight, uFogDensity, uReflect; uniform vec4 uWave; uniform vec3 uSun, uSunColor, uFrom, uTo, uFoamA, uFoamB, uDrop, uAmbient, uFog, uWarm;
+      uniform sampler2D uMirror, uMap, uNoise; uniform float uTime, uNight, uFogDensity, uReflect; uniform vec4 uWave; uniform vec3 uSun, uSunColor, uFrom, uTo, uFoamA, uFoamB, uDrop, uAmbient, uFog, uWarm;
       varying vec4 vMirror; varying vec3 vPos; varying float vDepth;
-      float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
+      float noise(vec2 p){ return texture2D(uNoise, p / 64.).r; }
       float fbm(vec2 p){ return noise(p) * .55 + noise(p * 2.1 + 7.) * .28 + noise(p * 4.3 + 3.) * .17; }
       void main(){
         vec2 p = vPos.xz; float t = uTime * .22;
@@ -50,8 +60,8 @@ export function createWater(renderer, scene, R = 51.6) {
         col += foam * uWarm * map.g * uNight * .35;
         float fres = .045 + .75 * pow(1. - max(dot(n, view), 0.), 4.);
         vec2 uv = vMirror.xy / vMirror.w + slope * vec2(.55, .9);
-        vec3 seen = texture2D(uMirror, clamp(uv, .002, .998)).rgb;
-        col = mix(col, seen, clamp(fres * 1.25, 0., .82) * (1. - lace * .6) * uReflect);
+        vec3 seen = mix(uFog, texture2D(uMirror, clamp(uv, .002, .998)).rgb, uReflect);
+        col = mix(col, seen, clamp(fres * 1.25, 0., .82) * (1. - lace * .6));
         vec3 h = normalize(uSun + view); col += uSunColor * pow(max(dot(n, h), 0.), 420.) * 1.6;
         float fog = 1. - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
         gl_FragColor = vec4(mix(col, uFog, fog), 1.);

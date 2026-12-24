@@ -207,7 +207,7 @@ bmesh.ops.translate(solid, vec=(0, 0, 4.72), verts=top); bmesh.ops.recalc_face_n
 rim = [e for e in solid.edges if len(e.link_faces) == 2 and all(v.co.z > 0 for v in e.verts) and abs(e.link_faces[0].normal.z - e.link_faces[1].normal.z) > .5]
 bmesh.ops.bevel(solid, geom=rim, offset=.22, segments=2, profile=.5, affect="EDGES")
 with L.at(0, 0, 0, rx=pi / 2): L.add(solid, CHOC, rough=.3); L.add(sheet(whole.simplify(.008), 2.38), MILK, rough=.3)
-L.finish(reach=6)
+L.finish(reach=6, cull=False)
 export(os.path.join(ROOT, "build", "cup.glb".replace("cup", "bigcup")))
 json.dump(dict(items=items, marks=MARKS, flames=FLAMES, bridges=bridges, boats=boats, river=[[round(q, 2) for q in p] for p in river.coords][::4], letters=[[round(q, 2) for q in p] for p in parts]), open(os.path.join(ROOT, "src", "city.json"), "w"), separators=(",", ":"))
 from collections import Counter; print(houses, "houses", Counter(i[0] for i in items), len(boats), "boats")

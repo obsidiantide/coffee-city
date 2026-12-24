@@ -143,8 +143,32 @@ class Model:
             bmesh.ops.reverse_faces(m, faces=[e for e in back["geom"] if isinstance(e, bmesh.types.BMFace)])
             self.add(m, c, tint=tint if i % 2 == 0 else 0, rough=.75)
 
-    def finish(self, ao=True, reach=2.6, rays=28, ground=True, low=.32):
-        bm = self.bm; bmesh.ops.recalc_face_normals(bm, faces=[]) ; bm.normal_update()
+    def drop_hidden(self, ground):
+        """Remove faces that no eye can ever reach: backs of window frames, walls inside walls, undersides on the ground."""
+        bm = self.bm; tree = BVHTree.FromBMesh(bm); rays = []
+        for i in range(48):
+            u, a = (i + .5) / 48, i * 2.39996; r = math.sqrt(1 - u * u); rays.append((r * math.cos(a), r * math.sin(a), u))
+        rays = [rays[i * 17 % 48] for i in range(48)]; dead = []; rnd = random.Random(3)
+        for f in bm.faces:
+            n = f.normal
+            if n.length < .5: continue
+            t = n.orthogonal().normalized(); b = n.cross(t); c = f.calc_center_median(); seen = False
+            vs = [v.co for v in f.verts]; spots = [c] + [c.lerp(v, .8) for v in vs]                      # the bigger the face, the more places to look from
+            for _ in range(min(400, int(f.calc_area() * 60))):
+                k = rnd.randrange(len(vs)); q = rnd.random() ** .5; spots.append(c.lerp(vs[k - 1].lerp(vs[k], rnd.random()), q))
+            for p in spots:
+                o = p + n * .004
+                if ground and o.z < .004: continue
+                for x, y, z in rays:
+                    w = t * x + b * y + n * z
+                    if ground and w.z < 0: continue
+                    if tree.ray_cast(o, w, 40)[0] is None: seen = True; break
+                if seen: break
+            if not seen: dead.append(f)
+        k = len(bm.faces); bmesh.ops.delete(bm, geom=dead, context="FACES"); return len(dead) / k
+
+    def finish(self, ao=True, reach=2.6, rays=28, ground=True, low=.32, cull=True):
+        bm = self.bm; bm.normal_update()
         if ao:
             tree = BVHTree.FromBMesh(bm); rnd = random.Random(5); dirs = []
             for i in range(rays):                          # even hemisphere, cosine-weighted
@@ -160,11 +184,12 @@ class Model:
                     elif ground and w.z < -.02 and o.z / -w.z < reach: k = .75 * (1 - o.z / -w.z / reach * .6)
                     hit += k
                 p = v[self.paint]; v[self.paint] = (p[0], p[1], p[2], max(low, 1 - hit / rays))
+        gone = self.drop_hidden(ground) if ao and cull else 0
         me = bpy.data.meshes.new(self.name); bm.to_mesh(me); bm.free()
         me.set_sharp_from_angle(angle=math.radians(38))
         o = bpy.data.objects.new(self.name, me); bpy.context.collection.objects.link(o)
         w = o.modifiers.new("w", "WEIGHTED_NORMAL"); w.keep_sharp = True
-        print(f"{self.name:12s} {sum(len(p.vertices) - 2 for p in me.polygons):6d} tris")
+        print(f"{self.name:12s} {sum(len(p.vertices) - 2 for p in me.polygons):6d} tris, {gone:.0%} hidden removed")
         return o
 
 def new_scene(): bpy.ops.wm.read_factory_settings(use_empty=True)

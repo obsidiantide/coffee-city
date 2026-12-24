@@ -385,7 +385,7 @@ def cafe():
     for x, y in ((-3.6, f - 1.5), (3.6, f - 1.5)):                                                      # tables outside
         with m.at(x, y, .22): table(m)
     for x in (-1.25, 1.25): m.cyl(.3, .55, x, f - .75, .22, r2=.36, col=TERRA, seg=16); m.ball(.44, x, f - .75, 1.05, seg=14, rings=8, col=LEAF, rough=.9)
-    return m.finish()
+    return m.finish(cull=False)
 
 def cup_shell_small(m, x, y, z, s): m.lathe([(0, 0), (s * .6, 0), (s, s * .8), (s, s * 1.3), (s * .85, s * 1.3), (s * .8, s), (0, s)], x, y, z, seg=14, col=MILK, rough=.25)
 
@@ -464,11 +464,11 @@ def plinth():
     return m.finish()
 
 if __name__ == "__main__":
-    town = lambda: (cup_house(), cup_tower(), cezve(), moka(), sugar(), press(), armudu(),
+    town = lambda: (croissant(), boat(), bush(), gondola(), cup_house(), cup_tower(), cezve(), moka(), sugar(), press(), armudu(),
         house("wafer2", 31, 2.7, 2.5, 2, "wafer", 3), house("wafer3", 32, 2.4, 2.4, 3, "wafer", 2), house("choc3", 33, 3.2, 2.6, 3, "choc", 3),
         house("choc4", 34, 2.8, 2.6, 4, "choc", 3), house("arch3", 35, 3.4, 2.8, 3, "arch", 3), house("arch2", 36, 2.6, 2.6, 2, "arch", 2),
         clock(), roastery(), tree("tree1", 41, LEAF), tree("tree2", 42, "2f7a3b"), lamp())
     town(); kit.FAR = True; town(); kit.FAR = False
-    flame(); hand("hourhand", .95, .12); hand("minutehand", 1.35, .08); donut(); wheelbase(); gondola(); pourer(); gantry(); cafe(); croissant()
-    terrace(); kiosk(); boat(); bush(); plinth()
+    flame(); hand("hourhand", .95, .12); hand("minutehand", 1.35, .08); donut(); wheelbase(); pourer(); gantry(); cafe()
+    terrace(); kiosk(); plinth()
     export(os.path.join(RAW, "city.glb"))

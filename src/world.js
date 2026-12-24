@@ -98,7 +98,7 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
         gl_FragColor = vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      }` })); dome.frustumCulled = false; dome.renderOrder = -1; scene.add(dome);
+      }` })); dome.frustumCulled = false; dome.renderOrder = 4; scene.add(dome);
 
   /* ---------- the city: every static building in one batch, culled one by one ---------- */
   const live = cityMaterial(), still = cityMaterial({ live: false }), depth = cityDepth();
@@ -114,7 +114,12 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
   for (const i of list) { const id = city.addInstance(ids[i.g]); city.setMatrixAt(id, place(i.x, QUAY - .02, i.z, i.r, i.s)); city.setColorAt(id, C('#' + i.t)); }
   // far away, the same building without window bars and railings: they are thinner than a pixel there
   const swaps = list.map((i, id) => ({ id, x: i.x, z: i.z, near: ids[i.g], far: ids[i.g + '_far'], isFar: false })).filter((i) => i.far !== undefined);
-  const detail = () => { const c = camera.position; for (const i of swaps) { const d = Math.hypot(i.x - c.x, i.z - c.z, c.y - 3), far = i.isFar ? d > 33 : d > 36; if (far !== i.isFar) { i.isFar = far; city.setGeometryIdAt(i.id, far ? i.far : i.near); } } };
+  const detail = () => { const c = camera.position; for (const i of swaps) { const d = Math.hypot(i.x - c.x, i.z - c.z, c.y - 3), far = i.isFar ? d > 26 : d > 28; if (far !== i.isFar) { i.isFar = far; city.setGeometryIdAt(i.id, far ? i.far : i.near); } } };
+  // what the coffee mirrors: the same city in its far-side version, only what stands close enough to be seen in the ripples
+  const mirrored = list.filter((i) => !['bush', 'terrace', 'kiosk'].includes(i.g)), far = (k) => S[k + '_far'] ?? S[k], mk = [...new Set(mirrored.map((i) => i.g))], msum = (f) => mk.reduce((n, k) => n + f(far(k)), 0);
+  const twin = new THREE.BatchedMesh(mirrored.length, msum((g) => g.attributes.position.count), msum((g) => g.index.count), live), mids = Object.fromEntries(mk.map((k) => [k, twin.addGeometry(far(k))]));
+  mirrored.forEach((i) => { const id = twin.addInstance(mids[i.g]); twin.setMatrixAt(id, place(i.x, QUAY - .02, i.z, i.r, i.s)); twin.setColorAt(id, C('#' + i.t)); i.on = true; }); twin.visible = false; twin.receiveShadow = true; scene.add(twin);
+  const nearby = () => mirrored.forEach((i, id) => { const d = Math.hypot(i.x - camera.position.x, i.z - camera.position.z), big = i.g === 'flame' || i.g === 'clock' ? 70 : 30, on = d < (i.on ? big + 2 : big); if (on !== i.on) twin.setVisibleAt(id, (i.on = on)); });
   city.castShadow = city.receiveShadow = true; city.customDepthMaterial = depth; scene.add(city);
   const solid = (g, mat = live, parent = scene, shadow = true) => { const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = shadow; if (mat === live) m.customDepthMaterial = depth; parent.add(m); return m; };
 
@@ -175,7 +180,7 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
   /* ---------- things that move ---------- */
   // wheel
   const wheel = new THREE.Group(); { const [x, z, r] = PLAN.marks.wheelbase; wheel.position.set(x, QUAY + 9.2, z); wheel.rotation.y = r; } scene.add(wheel);
-  const donut = solid(S.donut, live, wheel), gondolas = new THREE.InstancedMesh(S.gondola, live, 9); wheel.add(gondolas); gondolas.frustumCulled = false;
+  const donut = solid(S.donut, live, wheel), gondolas = new THREE.InstancedMesh(S.gondola_far, live, 9); wheel.add(gondolas); gondolas.frustumCulled = false;
   ['2f7048', 'c96a45', 'e3b25f', 'fdf6e0', '7fa877', 'c96a45', 'e3b25f', '2f7048', 'fdf6e0'].forEach((c, i) => gondolas.setColorAt(i, C('#' + c)));
   let turn = 0, turnSpeed = .12;
   // boats
@@ -266,13 +271,13 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
 
   /* ---------- frame ---------- */
   const sunDir = new THREE.Vector3(), lastSun = new THREE.Vector3(9, 9, 9), tint = C(); let last = 0, lastGrow = -1, first = true;
-  const hidden = [vapour, halos, outside, beans.mesh, candy.mesh, spiral];
+  const hidden = [vapour, halos, outside, beans.mesh, candy.mesh, spiral, city, inside];
   function render(s, t) {
     const dt = clamp(t - last, 0, .05); last = t; U.uTime.value = t;
     renderer.info.reset();
     cam.update(s, t); detail();
     /* hour */
-    const d = readDay(s.hour), dusk = s.hour > 19.35, sweep = clamp((s.hour - 15) / 4.35, 0, 1);
+    const d = readDay(s.hour), dusk = s.hour > 19.35, sweep = clamp((s.hour - 16.2) / 3.15, 0, 1);
     U.uNight.value = d.night; scene.fog.color.copy(d.horizon); water.uniforms.uFog.value.copy(d.horizon); scene.fog.density = water.uniforms.uFogDensity.value = lerp(.0052, .0014, smoothstep(camera.position.length(), 60, 190));
     if (dusk) sunDir.set(.45, .8, .5); else { const e = lerp(.92, .16, sweep), a = lerp(.95, -1.75, sweep * sweep * (3 - 2 * sweep)); sunDir.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)); } sunDir.normalize();
     const fade = smoothstep(Math.abs(s.hour - 19.35), .02, .7); sun.color.copy(d.sun); sun.intensity = d.power * fade; sun.position.copy(sunDir).multiplyScalar(130);
@@ -284,8 +289,8 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
     cafe.scale.setScalar(Math.max(.001, smoothstep(s.grow, .45, .8)));
     lit.emissiveIntensity = d.night * .55; for (const m of neon) m.emissiveIntensity = d.night * .5;
     /* growth and shadows */
-    U.uGrow.value = s.grow; sun.shadow.intensity = smoothstep(s.grow, .9, 1);
-    if (first || (s.grow === 1 && lastGrow !== 1) || sunDir.distanceToSquared(lastSun) > 4e-6) { renderer.shadowMap.needsUpdate = true; lastSun.copy(sunDir); first = false; } lastGrow = s.grow;
+    U.uGrow.value = s.grow; const still = s.hour < 17 ? 1 - smoothstep(s.hour, 15.2, 16.2) : smoothstep(s.hour, 19.6, 20.6); sun.shadow.intensity = smoothstep(s.grow, .9, 1) * still;
+    if (first || (s.grow === 1 && lastGrow !== 1) || (still > 0 && sunDir.distanceToSquared(lastSun) > 4e-6)) { renderer.shadowMap.needsUpdate = true; lastSun.copy(sunDir); first = false; } lastGrow = s.grow;
     /* movers */
     turnSpeed += (.12 - turnSpeed) * Math.min(1, dt * .5); turn += turnSpeed * dt; donut.rotation.z = -turn;
     for (let i = 0; i < 9; i++) { const a = -turn + (i / 9) * 6.283; dummy.position.set(Math.cos(a) * 6.55, Math.sin(a) * 6.55, 0); dummy.rotation.set(0, 0, Math.sin(t * 1.3 + i) * .06 - (turnSpeed - .12) * .12); dummy.scale.setScalar(1); dummy.updateMatrix(); gondolas.setMatrixAt(i, dummy.matrix); } gondolas.instanceMatrix.needsUpdate = true;
@@ -309,7 +314,8 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
     beans.step(dt); candy.step(dt); drops.step(dt);
     if (outside.visible) sway(t);
     /* draw */
-    if (water.mesh.visible) water.reflect(camera, hidden);
+    const high = Math.max(camera.position.length() - 52, (camera.position.y - 11) * 3), mirror = 1 - smoothstep(high, 0, 14); // from far above the coffee is too small to mirror anything
+    w.uReflect.value = mirror; if (mirror > 0) { nearby(); twin.visible = true; water.reflect(camera, hidden); twin.visible = false; }
     renderer.render(scene, camera);
   }
 
@@ -321,5 +327,5 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
     water.reflect(camera, []); onStep(); await pause();
     shown.forEach((v, o) => (o.visible = v)); first = true;
   }
-  return { render, resize, warmUp, burst, sugar, sprinkle, serve, camera, THREE, info: () => ({ ratio, programs: renderer.info.programs.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
+  return { render, resize, warmUp, burst, sugar, sprinkle, serve, camera, parts: { renderer, scene, city, twin, water, dome, vapour, sun }, info: () => ({ ratio, programs: renderer.info.programs.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
 }
