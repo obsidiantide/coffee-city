@@ -21,16 +21,9 @@ const FPS = 24, ease = (x) => x * x * (3 - 2 * x), lerp = (a, b, k) => a + (b - 
     at = to;
   }
   const S = (i, t) => i * STEP + t;
-  await run(3, 0, (k) => ({ mouse: { x: lerp(-.7, .5, ease(k)), y: Math.sin(k * 6.28) * .35 + .1 } }));
-  await run(1.5, 2.4, () => ({ mouse: { x: 0, y: 0 } }));
-  await run(7, S(1, 3));
-  await run(7, S(2, 3));
-  await run(3.5, S(3, 1.9));
-  await run(2, S(3, 2), (k) => ({ spin: ease(k) * Math.PI * 2 }));
-  await run(2.5, S(3, 2.2), (k) => ({ spin: 0, drink: 'lemonade', fill: ease(Math.min(1, k * 1.5)) }));
-  await run(1.8, S(3, 2.4), (k) => ({ drink: 'lemonade', fill: 1, sweet: ease(Math.min(1, k * 2)) }));
-  await run(9, S(4, 3), () => ({ drink: 'coffee', sweet: 0 }));
-  await run(5, S(5, 3));
+  await run(2, .4); await run(6, S(1, .4)); await run(3, S(1, 2.3)); await run(4.5, S(2, .4)); await run(3, S(2, 2.3)); await run(4, S(3, .8));
+  await run(3.5, S(3, 1.6), (k) => (k < .02 ? { drink: 'lemonade' } : {}));
+  await run(4.5, S(4, .2)); await run(5, S(4, 2.5)); await run(4, S(5, .5)); await run(2.5, total);
   ff.stdin.end(); await new Promise((r) => ff.on('close', r)); await b.close();
   console.log('frames', frame);
 })();
