@@ -9,4 +9,8 @@ for (const hz of [30, 60, 144]) {
   assert.equal(rest(9, 8.0), 7.3);   // same on the way up
   assert.equal(rest(0, 6), 6);
 }
+{ // resting, with a trackpad's tiny jitter, never flips the decision
+  const g = createGates([[3, 4.3]]); g(2);
+  for (let i = 0; i < 200; i++) assert.equal(g(3.8 + Math.sin(i) * .03), 4.3);
+}
 console.log('gates ok');

@@ -17,15 +17,18 @@ export function createPlayhead({ omega = 5, maxSpeed = 6 } = {}) {
 }
 
 // Transitions are never left half-way: a quarter of the way in, the playhead is sent to the far side.
+// It changes its mind only when the scroll really turns back, not while it rests or jitters.
 export function createGates(zones, commit = 0.25) {
-  const side = zones.map(() => 0);
+  const gates = zones.map(([a, b]) => ({ a, b, edge: (b - a) * commit, far: false, turn: a }));
   return (raw) => {
-    for (let i = 0; i < zones.length; i++) {
-      const [a, b] = zones[i], edge = (b - a) * commit;
-      if (raw <= a) side[i] = 0;
-      else if (raw >= b) side[i] = 1;
-      else { if (!side[i] && raw > a + edge) side[i] = 1; else if (side[i] && raw < b - edge) side[i] = 0; return side[i] ? b : a; }
+    let goal = raw;
+    for (const g of gates) {
+      if (raw <= g.a) { g.far = false; g.turn = g.a; continue; }
+      if (raw >= g.b) { g.far = true; g.turn = g.b; continue; }
+      g.turn = g.far ? Math.max(g.turn, raw) : Math.min(g.turn, raw);
+      if (g.far ? raw < g.b - g.edge && raw < g.turn - g.edge / 2 : raw > g.a + g.edge && raw > g.turn + g.edge / 2) { g.far = !g.far; g.turn = raw; }
+      goal = g.far ? g.b : g.a;
     }
-    return raw;
+    return goal;
   };
 }
