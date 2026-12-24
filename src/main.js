@@ -4,11 +4,10 @@ import '@fontsource/cormorant-garamond/latin-600.css';
 import '@fontsource/cormorant-garamond/latin-700.css';
 import '@fontsource/cormorant-garamond/latin-ext-700.css';
 import '@fontsource-variable/manrope';
-import 'lenis/dist/lenis.css';
 import './style.css';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Lenis from 'lenis';
+import { createPlayhead, createGates } from './motion.js';
 import { createScene } from './scene.js';
 import mark from './mark.json';
 import { FACTS as F } from './facts.js';
@@ -35,7 +34,7 @@ function openState() {
 openState(); setInterval(openState, 60000);
 
 /* ---------- state ---------- */
-const state = { section: 0, p: [0, 0, 0, 0, 0, 0], mouse: { x: 0, y: 0 }, spin: 0, fill: 0, drink: 'coffee', sweet: 0, hour: 8, slot: { x: 0, y: 0, w: 1 } };
+const state = { section: 0, p: [0, 0, 0, 0, 0, 0], mouse: { x: 0, y: 0 }, spin: 0, fill: 0, drink: 'coffee', sweet: 0, hour: 8, intro: 1, slot: { x: 0, y: 0, w: 1 } };
 const pointer = { x: 0, y: 0 };
 addEventListener('pointermove', (e) => { pointer.x = (e.clientX / innerWidth) * 2 - 1; pointer.y = 1 - (e.clientY / innerHeight) * 2; });
 let userFill = null, spinVel = 0, lumps = 0, scene = null;
@@ -77,18 +76,18 @@ holds.forEach((h, i) => {
   if (!last) tl.to(trans[i], { v: 1, duration: WIPE }, at + HOLD);
 });
 tl.from('.plan', { x: 60, opacity: 0, duration: .8, ease: 'power3.out' }, 5 * STEP + .2);
-const startOf = (i) => (i === 0 ? 0 : i * STEP + 1.2) / tl.duration();
 
 /* ---------- transitions: coffee wave and logo contour ---------- */
 const wipe = $('#wipe'), pen = wipe.getContext('2d'), wave = gsap.parseEase('power2.inOut');
 const STYLE = [['wave', '#4a230d'], ['mark', '#fbf3d0'], ['wave', '#c7813f'], ['mark', '#0e2417'], ['wave', '#5a2c10']];
+const hop = { v: 0 }; // a menu jump: one logo transition straight to the chosen section
 let wiping = false;
 function drawWipe(time) {
-  const i = trans.findIndex((t) => t.v > 0.0005 && t.v < 0.9995);
+  const hopping = hop.v > 0 && hop.v < 1, i = hopping ? 0 : trans.findIndex((t) => t.v > 0.0005 && t.v < 0.9995);
   const W = innerWidth, H = innerHeight;
   if (i < 0) { if (wiping) pen.clearRect(0, 0, W, H); wiping = false; return; }
   wiping = true; pen.clearRect(0, 0, W, H);
-  const v = trans[i].v, [kind, color] = STYLE[i], cover = v < .5, k = cover ? v * 2 : (v - .5) * 2;
+  const v = hopping ? hop.v : trans[i].v, [kind, color] = hopping ? ['mark', '#5a2c10'] : STYLE[i], cover = v < .5, k = cover ? v * 2 : (v - .5) * 2;
   pen.fillStyle = color; pen.beginPath();
   if (kind === 'wave') {
     const y = H + 90 - wave(k) * (H + 180), amp = 26 + 44 * Math.sin(Math.PI * k), base = cover ? H + 200 : -200;
@@ -136,13 +135,13 @@ function update() {
   state.hour = 8 + gsap.utils.clamp(0, 1, (state.p[4] - .12) / .76) * 16;
   const darkUi = state.section === 4 ? state.hour < 19 : DARK_UI[state.section];
   if (changed('ui', darkUi)) chrome.style.setProperty('--ui', darkUi ? '#24130a' : '#fbf3d0');
-  const h = state.hour, mins = Math.round(h * 4) * 15;
+  const h = state.hour, mins = Math.round(h * 12) * 5;
   if (changed('clock', mins)) clockEl.textContent = String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
   const part = h < 11.5 ? 'Утро. Первая чашка.' : h < 17 ? 'День. Перерыв на кофе.' : h < 21 ? 'Вечер. Зажигаются лампы.' : 'Ночь. Ещё по одной до закрытия.';
   if (changed('part', part)) partEl.textContent = part;
   let sky;
   if (state.section === 4) {
-    const step = Math.round(h * 10) / 10;
+    const step = Math.round(h * 50) / 50;
     let i = SKY.findIndex((s) => s[0] >= step); i = Math.max(1, i);
     const [a, b] = [SKY[i - 1], SKY[i]], f = gsap.utils.clamp(0, 1, (step - a[0]) / (b[0] - a[0])), mix = (n) => gsap.utils.interpolate(a[n], b[n], f);
     sky = `linear-gradient(${mix(1)}, ${mix(2)})`;
@@ -154,43 +153,86 @@ function update() {
   if (changed('sky', sky)) bg.style.background = sky;
 }
 
+/* ---------- loading: real progress fills the cup ---------- */
+const loader = $('#loader'), STEPS = 5 + 1 + 6; // models, fonts, sections warmed up
+let done = 0;
+const onStep = () => { done++; loader?.style.setProperty('--fill', Math.min(1, done / STEPS)); };
+history.scrollRestoration = 'manual';
+if (!capture) scrollTo(0, 0);
+
+const born = performance.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 layout();
-scene = await createScene($('#gl'), import.meta.env.BASE_URL + 'models/', mark);
-await document.fonts.ready;
-layout(); scene.warmUp(); addEventListener('resize', layout);
+const fonts = Promise.all(['700 200px "Cormorant Garamond"', '500 17px "Manrope Variable"'].map((f) => document.fonts.load(f, 'CАя'))).then(onStep);
+scene = await createScene($('#gl'), import.meta.env.BASE_URL + 'models/', mark, onStep);
+await fonts;
+layout();
+await scene.warmUp();
+addEventListener('resize', layout);
 
 /* a click on empty space throws beans; a click on the logo also spins it */
 addEventListener('pointerdown', (e) => {
-  if (e.target.closest('a,button,label,input,#drag')) return;
+  if (!open || e.target.closest('a,button,label,input,#drag')) return;
   const onMark = state.section === 0 && Math.abs(e.clientX - state.slot.x) < state.slot.w / 2 && Math.abs(e.clientY - state.slot.y) < state.slot.w * .36;
   scene.burst(e.clientX, e.clientY, onMark ? 45 : 16);
   if (onMark) scene.spin();
 });
 
+/* ---------- scroll -> playhead -> timeline ---------- */
+const VH_PER_UNIT = 64, total = tl.duration();
+const spacer = $('#spacer');
+spacer.style.height = total * VH_PER_UNIT + 100 + 'vh';
+const head = createPlayhead();
+const gate = createGates(trans.map((_, i) => [i * STEP + HOLD, (i + 1) * STEP]));
+let target = 0, open = capture;
+
 /* ---------- loop ---------- */
 const meter = new URLSearchParams(location.search).has('fps') ? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'fps' })) : null;
-let before = 0, spent = [], slow = 0;
-function frame(time) {
-  const dt = Math.min(.1, time - before || 1 / 60); before = time;
+let before = 0, spent = [];
+function frame(now) {
+  requestAnimationFrame(frame);
+  // the display's own timestamp: evenly spaced, unlike the moment this code happens to run
+  const time = now / 1000, dt = Math.min(.1, Math.max(0, time - before)); before = time;
   const lag = reduced ? 1 : 1 - Math.pow(.93, dt * 60);
   state.mouse.x += (pointer.x - state.mouse.x) * lag; state.mouse.y += (pointer.y - state.mouse.y) * lag;
   if (dragX === null) { state.spin += spinVel * dt * 60; spinVel *= Math.pow(.9, dt * 60); }
-  update(); drawWipe(time); scene.render(state, reduced ? 0 : time);
-  spent.push(dt);
-  if (spent.length === 60) {
-    const avg = spent.reduce((a, b) => a + b) / 60, worst = Math.max(...spent); spent = [];
-    // two slow seconds in a row: draw fewer pixels
-    slow = avg > 1 / 45 && !document.hidden ? slow + 1 : 0;
-    if (slow >= 2) { scene.lower(); slow = 0; }
-    if (meter) { const i = scene.info(); meter.textContent = `${Math.round(1 / avg)} fps · худший кадр ${Math.round(worst * 1000)} мс · x${i.ratio.toFixed(2)} · ${i.programs} shaders · ${i.calls} calls · ${Math.round(i.triangles / 1000)}k tri`; }
+  const goal = gate(target * total);
+  if (reduced) head.jump(goal); else if (!(hop.v > 0 && hop.v < 1)) head.step(goal, dt);
+  tl.time(head.x);
+  update(); if (open) drawWipe(time); scene.render(state, reduced ? 0 : time);
+  if (meter) {
+    (window.__log ??= []).push([now, head.x]); if (window.__log.length > 3000) window.__log.shift();
+    spent.push(dt);
+    if (spent.length === 60) { const avg = spent.reduce((a, b) => a + b) / 60, i = scene.info();
+      meter.textContent = `${Math.round(1 / avg)} fps · worst frame ${Math.round(Math.max(...spent) * 1000)} ms · x${i.ratio.toFixed(2)} · ${i.programs} shaders · ${i.calls} calls · ${Math.round(i.triangles / 1000)}k tri`; spent = []; }
   }
 }
 
-const spacer = $('#spacer');
-spacer.style.height = tl.duration() * 46 + 100 + 'vh';
-let lenis = null;
+/* ---------- the loader's cup becomes the window into the page ---------- */
+function reveal() {
+  const from = 170 * zoom, shot = { k: 0 }, ink = '#07140c';
+  const paint = () => {
+    const W = innerWidth, H = innerHeight, s = from * Math.pow(2600 * Math.max(W / 1512, H / 945) / from, shot.k);
+    pen.clearRect(0, 0, W, H); wiping = true;
+    if (shot.k >= 1) return;
+    pen.fillStyle = ink; pen.beginPath(); pen.rect(0, 0, W, H);
+    mark.halo.forEach(([x, y], n) => pen[n ? 'lineTo' : 'moveTo'](W / 2 + x * s, H / 2 - y * s));
+    pen.closePath(); pen.fill('evenodd');
+  };
+  const show = gsap.timeline({ onComplete: () => { loader.remove(); open = true; document.documentElement.classList.remove('loading'); } });
+  if (reduced) { state.intro = 1; return show.to(loader, { opacity: 0, duration: .3 }); }
+  state.intro = 0; paint();
+  show.set(loader, { background: 'none' })
+    .to('#loader .word', { opacity: 0, y: 14, duration: .3, ease: 'power2.in' }, 0)
+    .to('#loader .cup', { opacity: 0, scale: 1.06, duration: .45, ease: 'power2.inOut' }, .1)
+    .to(shot, { k: 1, duration: 1.5, ease: 'power3.inOut', onUpdate: paint }, .25)
+    .to(state, { intro: 1, duration: 1.7, ease: 'power3.out' }, .75)
+    .from('h1 .l1,h1 .l2', { yPercent: 28, opacity: 0, duration: 1.1, stagger: .12, ease: 'power3.out' }, .8)
+    .from('.s1 .kicker,.s1 .sub,.s1 .hint,#chrome', { opacity: 0, duration: .8, stagger: .08 }, 1.3);
+}
+
 if (capture) {
   // test / recording hook: nothing moves until the caller asks for a frame
+  loader.remove(); document.documentElement.classList.remove('loading');
   document.head.insertAdjacentHTML('beforeend', '<style>*{transition:none!important}</style>');
   window.__seek = (progress, time, opts = {}) => {
     tl.progress(progress);
@@ -203,22 +245,20 @@ if (capture) {
     if (opts.sugar) scene.sugar(), ($('#sugar b').textContent = opts.sugar);
     drawWipe(time); scene.render(state, time);
   };
-  window.__starts = [0, 1, 2, 3, 4, 5].map(startOf); window.__step = { STEP, HOLD, WIPE, total: tl.duration() };
+  window.__step = { STEP, HOLD, WIPE, total };
 } else {
-  ScrollTrigger.create({ trigger: spacer, start: 'top top', end: 'bottom bottom', scrub: true, animation: tl });
-  if (!reduced) {
-    // wheel notches become one continuous glide
-    lenis = new Lenis({ lerp: .085 });
-    lenis.on('scroll', ScrollTrigger.update);
-    gsap.ticker.add((t) => lenis.raf(t * 1000));
-    gsap.ticker.lagSmoothing(0);
-  }
-  gsap.ticker.add(frame);
+  ScrollTrigger.create({ trigger: spacer, start: 'top top', end: 'bottom bottom', onUpdate: (self) => (target = self.progress) });
+  await wait(Math.max(0, 1300 - (performance.now() - born))); // let the pour be seen on a fast connection
+  requestAnimationFrame((now) => { before = now / 1000; frame(now); reveal(); });
 }
-const max = () => document.documentElement.scrollHeight - innerHeight;
+
 const HOLD_AT = [0, 2.6, 1.4, 2.2, 1.5, 3.1];
 $$('[data-go]').forEach((el) => el.addEventListener('click', (e) => {
-  e.preventDefault(); const i = +el.dataset.go, top = max() * (i ? (i * STEP + HOLD_AT[i]) / tl.duration() : 0);
-  if (lenis) lenis.scrollTo(top, { duration: 1.4 }); else scrollTo({ top });
+  e.preventDefault(); const i = +el.dataset.go, at = Math.min(total, i ? i * STEP + HOLD_AT[i] : 0);
+  const go = () => scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * at / total, behavior: 'instant' });
+  if (reduced || Math.abs(i - state.section) <= 1) return go(); // next door: just play through
+  gsap.killTweensOf(hop);
+  let landed = false;
+  gsap.fromTo(hop, { v: .001 }, { v: 1, duration: 1.5, ease: 'none', onUpdate() { if (!landed && hop.v >= .5) { landed = true; go(); head.jump(at); } } });
 }));
 document.documentElement.dataset.ready = '1';

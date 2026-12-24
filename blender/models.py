@@ -138,10 +138,10 @@ for i, p in enumerate(mark["brown"]):
     prism(f"Ink{i}", p, -d, d, brown, 0.008)
 export("mark")
 
-# ---- one light-weight whole bean for the flocks (instanced on the page)
+# ---- a single-mesh bean for the ones thrown by a click (up to 90 at once, each a few dozen pixels)
 reset()
 roast = material("Roast", (0.09, 0.035, 0.012), 0.38)
-halves = [bean_half(side, roast, roast, n=20, m=14) for side in (-1, 1)]
+halves = [bean_half(side, roast, roast, n=48, m=32) for side in (-1, 1)]
 for o in halves:
     o.data.materials.clear(); o.data.materials.append(roast)
     for p in o.data.polygons: p.material_index = 0

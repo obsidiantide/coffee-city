@@ -52,9 +52,9 @@ function frondGeometry() {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
 }
 
-export async function createScene(canvas, models, mark) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  let ratio = Math.min(devicePixelRatio, 1.5);
+export async function createScene(canvas, models, mark, onStep = () => {}) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  let ratio = Math.min(devicePixelRatio, 2);
   renderer.setPixelRatio(ratio);
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
@@ -66,7 +66,7 @@ export async function createScene(canvas, models, mark) {
   const rim = new THREE.DirectionalLight('#9fd6a8', 1.1); rim.position.set(6, 2, -4); scene.add(rim);
 
   const loader = new GLTFLoader();
-  const [bean, cupG, saucerG, markG, beanLo] = await Promise.all(['bean', 'cup', 'saucer', 'mark', 'beanlo'].map((n) => loader.loadAsync(models + n + '.glb').then((g) => g.scene)));
+  const [bean, cupG, saucerG, markG, beanLo] = await Promise.all(['bean', 'cup', 'saucer', 'mark', 'beanlo'].map((n) => loader.loadAsync(models + n + '.glb').then((g) => (onStep(), g.scene))));
   const groups = Array.from({ length: 6 }, () => { const g = new THREE.Group(); g.visible = false; scene.add(g); return g; });
   const [g1, g2, g3, g4, g5, g6] = groups;
   const M = (o) => new THREE.MeshStandardMaterial(o);
@@ -127,7 +127,8 @@ export async function createScene(canvas, models, mark) {
   const bean3 = makeBean(); g3.add(bean3.root);
   let loGeo; beanLo.traverse((o) => { if (o.isMesh) loGeo = o.geometry; });
   const satellites = Array.from({ length: 14 }, (_, i) => ({ a: (i / 14) * Math.PI * 2, r: 2.1 + rnd() * .7, y: (rnd() - .5) * 3.6, s: .14 + rnd() * .2, w: rnd() * 6 }));
-  const flock = new THREE.InstancedMesh(loGeo, M({ color: '#4a2410', roughness: .42 }), satellites.length); flock.frustumCulled = false; g3.add(flock);
+  // the full-quality bean, instanced: 14 copies cost one draw call per part
+  const flock = []; bean.traverse((o) => { if (o.isMesh) { const m = new THREE.InstancedMesh(o.geometry, o.material, satellites.length); m.frustumCulled = false; flock.push(m); g3.add(m); } });
   const dummy = new THREE.Object3D();
   const smoke = makeSteam(16, .5, 3.6, .9); smoke.position.set(-1.6, .2, -.5); g3.add(smoke);
   const roasts = ['#c2935a', '#7c4a22', '#24100a'].map((c) => new THREE.Color(c));
@@ -204,7 +205,8 @@ export async function createScene(canvas, models, mark) {
     const shade = new THREE.Mesh(new THREE.ConeGeometry(.3, .28, 32, 1, true), M({ color: '#1d4a2b', roughness: .4, side: THREE.DoubleSide })); shade.position.set(x, 1.12, -.1); shop.add(shade);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(.09, 16, 16), M({ color: '#fff3d0', emissive: '#ffc066' })); bulb.position.set(x, .98, -.1); shop.add(bulb);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.set(x, .9, .05); glow.scale.setScalar(1.9); shop.add(glow);
-    bulbs.push({ bulb, glow });
+    const light = new THREE.PointLight('#ffb866', 0, 5); light.position.set(x, .75, -.2); shop.add(light);
+    bulbs.push({ bulb, glow, light });
   }
   const sun = new THREE.Mesh(new THREE.SphereGeometry(.34, 32, 32), new THREE.MeshBasicMaterial({ color: '#ffe3a0' })); sun.position.z = -3; g5.add(sun);
   const starPos = []; for (let i = 0; i < 160; i++) starPos.push((rnd() - .5) * 16, rnd() * 5 - .8, -4);
@@ -268,13 +270,17 @@ export async function createScene(canvas, models, mark) {
     camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(15)) * (H / k) / 945)); camera.updateProjectionMatrix();
     ppu = H / (2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))); };
   resize();
-  const lower = () => { if (ratio <= .85) return false; ratio = Math.max(.85, ratio - .2); renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); return true; };
-  // compile every shader and upload every texture before the first scroll
-  function warmUp() {
-    const hidden = []; scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-    liquid.material = lemonMat; renderer.compile(scene, camera); renderer.render(scene, camera);
-    liquid.material = coffeeMat; renderer.compile(scene, camera); renderer.render(scene, camera);
-    hidden.forEach((o) => (o.visible = false));
+  // Compile and upload every section before the page opens, each with the lights it really uses,
+  // so nothing is built in the middle of a scroll. Yields between steps to keep the loader moving.
+  async function warmUp() {
+    const pause = () => new Promise((r) => setTimeout(r, 0));
+    const vis = new Map(); scene.traverse((o) => vis.set(o, o.visible));
+    for (let i = 0; i < groups.length; i++) {
+      scene.traverse((o) => (o.visible = true)); groups.forEach((g, k) => (g.visible = k === i));
+      for (const mat of i === 3 ? [lemonMat, coffeeMat] : [coffeeMat]) { liquid.material = mat; await renderer.compileAsync(scene, camera); renderer.render(scene, camera); await pause(); }
+      onStep();
+    }
+    vis.forEach((v, o) => (o.visible = v));
   }
 
   /* s: { section, p[6], mouse{x,y}, spin, fill, drink, sweet, hour, slot } ; t: seconds */
@@ -290,31 +296,33 @@ export async function createScene(canvas, models, mark) {
     const { x: mx, y: my } = s.mouse, p = s.p[s.section];
     if (s.section === 0) {
       const r = s.slot, x = (r.x - W / 2) / ppu, y = (H / 2 - r.y) / ppu, near = Math.max(0, 1 - Math.hypot(mx - (r.x / W * 2 - 1), my - (1 - r.y / H * 2)) * 1.6);
-      mark1.position.set(x, y + Math.sin(t * 1.1) * .035, .3);
+      const inn = s.intro, late = 1 - inn;
+      mark1.position.set(x, y + Math.sin(t * 1.1) * .035 + late * .9, .3 + late * 2);
       mark1.scale.setScalar((r.w / ppu / 2.98) * (1 + near * .09));
-      mark1.rotation.set(-my * .28 + p * .4, mx * .5 + Math.sin(t * .6) * .08 + p * 1.2 + (spinMark ? (1 - ease(1 - spinMark, 0, 1)) * Math.PI * 2 : 0), 0);
-      steam1.position.set(x, y + .7, 0); steam1.userData.tick(t, 1);
-      ferns1.forEach((f, i) => { const u = f.userData, out = 1 + p * .12; f.position.x = u.x * out - mx * .08 * (i % 3 + 1); f.position.y = u.y * out - my * .06 * (i % 3 + 1); f.rotation.z = u.rot + Math.sin(t * .7 + i) * .035; });
+      mark1.rotation.set(-my * .28 + p * .4, mx * .5 + Math.sin(t * .6) * .08 + p * 1.2 - late * 2.6 + (spinMark ? (1 - ease(1 - spinMark, 0, 1)) * Math.PI * 2 : 0), 0);
+      steam1.position.set(x, y + .7, 0); steam1.userData.tick(t, inn);
+      ferns1.forEach((f, i) => { const u = f.userData, out = 1 + p * .12 + late * .55; f.position.x = u.x * out - mx * .08 * (i % 3 + 1); f.position.y = u.y * out - my * .06 * (i % 3 + 1); f.rotation.z = u.rot + Math.sin(t * .7 + i) * .035; });
     } else if (s.section === 1) {
       const spin = ease(p, 0, .55), open = ease(p, .52, .86), B = bean2.root;
       B.position.set(1.55, -.05, 0); B.scale.setScalar(1.9);
-      B.rotation.set(Math.sin(spin * Math.PI) * .5, spin * Math.PI * 4 + mx * .12 * (1 - open), -.38 * (1 - open));
+      B.position.y = -.05 + Math.sin(t * .9) * .06;
+      B.rotation.set(Math.sin(spin * Math.PI) * .4, spin * Math.PI * 2 + (mx * .12 + Math.sin(t * .55) * .14) * (1 - open), -.38 * (1 - open) + Math.sin(t * .4) * .02);
       for (const [half, d] of [[bean2.l, -1], [bean2.r, 1]]) { half.position.set(d * open * 1.12, 0, -open * .35); half.rotation.set(0, d * open * 1.05, d * open * .16); }
-      mark2.position.set(1.55, 0, -.2 + open * .7); mark2.scale.setScalar(.001 + open * .86); mark2.rotation.set(-my * .15, (1 - open) * -2.4 + mx * .25, 0); mark2.visible = open > .01;
+      mark2.position.set(1.55, 0, -.2 + open * .7); mark2.scale.setScalar(.001 + open * .86); mark2.rotation.set(-my * .15, (1 - open) * -2.4 + mx * .25 + Math.sin(t * .7) * .1, 0); mark2.visible = open > .01;
       halo.position.set(1.55, 0, -1.5); halo.scale.setScalar(2 + open * 6);
     } else if (s.section === 2) {
       const k = ease(p, .08, .88), c = k < .5 ? roasts[0].clone().lerp(roasts[1], k * 2) : roasts[1].clone().lerp(roasts[2], k * 2 - 1);
-      skin.color.copy(c); flesh.color.copy(c).offsetHSL(0, 0, .1); skin.roughness = lerp(.62, .2, k); skin.clearcoat = lerp(0, .8, k);
+      skin.color.copy(c); flesh.color.copy(c).offsetHSL(0, 0, .1); skin.roughness = lerp(.62, .2, k); skin.clearcoat = lerp(.001, .8, k); // never exactly 0: that would build another shader mid-scroll
       const B = bean3.root; B.position.set(-1.7, Math.sin(t * .9) * .08, 0); B.scale.setScalar(2.05); B.rotation.set(.1 - my * .15, p * Math.PI * 2 - .25 + mx * .25, -.35);
-      satellites.forEach((u, i) => { const a = u.a + p * 2.4 + t * .08; dummy.position.set(-1.7 + Math.cos(a) * u.r, u.y + Math.sin(t + i) * .1, Math.sin(a) * u.r - 1); dummy.scale.setScalar(u.s); dummy.rotation.set(t * .4 + u.w, a, u.w); dummy.updateMatrix(); flock.setMatrixAt(i, dummy.matrix); });
-      flock.instanceMatrix.needsUpdate = true; flock.material.color.copy(c);
+      satellites.forEach((u, i) => { const a = u.a + p * 2.4 + t * .08; dummy.position.set(-1.7 + Math.cos(a) * u.r, u.y + Math.sin(t + i) * .1, Math.sin(a) * u.r - 1); dummy.scale.setScalar(u.s); dummy.rotation.set(t * .4 + u.w, a, u.w); dummy.updateMatrix(); for (const m of flock) m.setMatrixAt(i, dummy.matrix); });
+      for (const m of flock) m.instanceMatrix.needsUpdate = true;
       smoke.userData.tick(t, k * .65);
     } else {
       skin.color.set('#4a2410'); flesh.color.set('#8a5530'); skin.roughness = .38; skin.clearcoat = .35;
     }
     if (s.section === 3) {
       set4.position.set(1.0 - (s.sweet * .6), -1.15, 0); set4.scale.setScalar(1.42); set4.rotation.x = .5 - my * .06;
-      cup4.rotation.y = -.35 + s.spin + mx * .12; cup4.position.y = .02;
+      cup4.rotation.y = -.35 + s.spin + mx * .12 + Math.sin(t * .5) * .07; cup4.position.y = .02;
       const f = s.fill, h = lerp(.17, 1.1, f);
       liquid.visible = f > .01; liquid.position.y = h; liquid.scale.setScalar(radiusAt(h) * .995);
       const lemon = s.drink === 'lemonade';
@@ -326,8 +334,8 @@ export async function createScene(canvas, models, mark) {
     }
     if (s.section === 4) {
       const h = s.hour, night = ease(h, 17, 20.5), day = (h - 8) / 16;
-      room.emissiveIntensity = .08 + night * .42;
-      for (const b of bulbs) { b.glow.material.opacity = .12 + night * .72; b.bulb.material.emissiveIntensity = .5 + night * 2.4; }
+      room.emissiveIntensity = .06 + night * .2;
+      for (const b of bulbs) { b.light.intensity = .4 + night * 5.5; b.glow.material.opacity = .12 + night * .72; b.bulb.material.emissiveIntensity = .5 + night * 2.4; }
       key.intensity = lerp(2.4, .55, night); key.color.set('#fff1d6').lerp(new THREE.Color('#8fa6d8'), night); key.position.set(lerp(-7, 7, day), 3 + Math.sin(day * Math.PI) * 5, 7);
       scene.environmentIntensity = lerp(.55, .2, night);
       sun.position.x = lerp(-6.6, 7.2, day); sun.position.y = .6 + Math.sin(day * Math.PI) * 2.9; sun.material.color.set('#ffd27a').lerp(new THREE.Color('#e8efff'), night);
@@ -337,7 +345,7 @@ export async function createScene(canvas, models, mark) {
     if (s.section === 5) {
       const land = ease(p, 0, .6), bounce = Math.sin(ease(p, .6, .8) * Math.PI) * .09;
       set6.position.set(.05, -1.2, 0); set6.scale.setScalar(1.0); set6.rotation.x = .34 - my * .05;
-      cup6.position.y = .02 + (1 - land) * 4.2 + bounce; cup6.rotation.set((1 - land) * .5, -.45 + (1 - land) * 4 + mx * .2, (1 - land) * -.35);
+      cup6.position.y = .02 + (1 - land) * 4.2 + bounce; cup6.rotation.set((1 - land) * .5, -.45 + (1 - land) * 3 + mx * .2 + Math.sin(t * .5) * .06, (1 - land) * -.35);
       sh6.scale.setScalar(.4 + land * .6);
       const grow = ease(p, .58, .95); brew.visible = grow > 0; city.visible = grow > 0;
       for (const m of city.children) { const k = clamp((grow - m.userData.lag) / (1 - m.userData.lag), 0, 1); m.scale.y = Math.max(.001, m.userData.h * (k + Math.sin(k * Math.PI) * .18)); }
@@ -346,5 +354,5 @@ export async function createScene(canvas, models, mark) {
     }
     renderer.render(scene, camera);
   }
-  return { render, resize, warmUp, lower, burst, spin, sugar, info: () => ({ ratio, programs: renderer.info.programs.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
+  return { render, resize, warmUp, burst, spin, sugar, info: () => ({ ratio, programs: renderer.info.programs.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
 }
