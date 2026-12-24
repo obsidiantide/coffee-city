@@ -267,8 +267,8 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
   function ripple(x = 0, z = 0) { U.uWave.value.x = x; U.uWave.value.y = z; } void ripple;
 
   /* ---------- size ---------- */
-  let zoom = 1, ratio = full;
-  function resize(k = zoom) { zoom = k; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); cam.resize(k); haloU.uH.value = innerHeight * ratio; water.resize(innerWidth * ratio * .42, innerHeight * ratio * .42); }
+  let zoom = 1, ratio = full, odd = false, reflecting = false;
+  function resize(k = zoom) { zoom = k; reflecting = false; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); cam.resize(k); haloU.uH.value = innerHeight * ratio; water.resize(innerWidth * ratio * .42, innerHeight * ratio * .42); }
   resize();
 
   /* ---------- frame ---------- */
@@ -317,12 +317,12 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
     if (outside.visible) sway(t);
     /* draw */
     const high = Math.max(camera.position.length() - 52, (camera.position.y - 11) * 3), mirror = 1 - smoothstep(high, 0, 14); // from far above the coffee is too small to mirror anything
-    w.uReflect.value = mirror; if (mirror > 0) { nearby(); twin.visible = true; water.reflect(camera, hidden); twin.visible = false; }
+    w.uReflect.value = mirror; if (mirror > 0 && (ratio === full || !reflecting || (odd = !odd))) { nearby(); twin.visible = true; water.reflect(camera, hidden); twin.visible = false; } reflecting = mirror > 0; // a slow card refreshes the ripples' picture every other frame
     renderer.render(scene, camera);
   }
 
   // A graphics card that cannot keep up gets slightly fewer pixels, never simpler models. Judged by the frames actually shown.
-  const lowest = Math.min(full, Math.max(1, full * .7)), pace = [];
+  const lowest = Math.min(full, Math.max(1, full * .6)), pace = [];
   function keepUp(ms) {
     if (ms > 120 || ratio <= lowest) { pace.length = 0; return; } // a hidden tab or a one-off pause says nothing about the card
     pace.push(ms); if (pace.length < 45) return;
