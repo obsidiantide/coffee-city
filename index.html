@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coffee City — превью</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#E0E0E0}
+  #box{position:absolute;left:50%;top:50%;width:1512px;height:945px;border-radius:14px;overflow:hidden;
+       box-shadow:0 30px 80px -20px rgba(0,0,0,.28),0 8px 24px rgba(0,0,0,.12)}
+  iframe{border:0;width:1512px;height:945px;display:block}
+</style>
+</head>
+<body>
+<div id="box"><iframe src="./site.html" title="Coffee City"></iframe></div>
+<script>
+  const box = document.getElementById('box');
+  const fit = () => { const k = Math.min(1, (innerWidth - 64) / 1512, (innerHeight - 64) / 945);
+    box.style.transform = `translate(-50%,-50%) scale(${k})`; };
+  addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>
