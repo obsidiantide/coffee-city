@@ -149,6 +149,7 @@ function frame(now) {
   state.mouse.x += (pointer.x - state.mouse.x) * lag; state.mouse.y += (pointer.y - state.mouse.y) * lag;
   state.look.x += ((grab?.lx ?? 0) - state.look.x) * lag; state.look.y += ((grab?.ly ?? 0) - state.look.y) * lag;
   const goal = target * total;
+  if (open) world.keepUp(dt * 1000);
   if (reduced) head.jump(goal); else if (!(hop.v > 0 && hop.v < 1)) head.step(goal, dt);
   tl.time(head.x); update(head.x); if (open) drawWipe(); world.render(state, reduced ? 0 : time);
   if (meter) {

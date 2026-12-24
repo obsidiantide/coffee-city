@@ -13,11 +13,11 @@ GLASS, WAFER, LEAF, CHERRY = "3d4a48", "dba65a", "3c8a45", "c8321e"
 
 def rgb(h): return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
-FAR = False  # while True, models are built for the far side of the city: no parts thinner than a pixel there
+FAR = 0  # 1: models for the far side of the city, 2: for the whole city seen from above the cup; no parts thinner than a pixel there
 
 class Model:
     def __init__(self, name, seed=1):
-        self.name, self.bm, self.rnd = name + ("_far" if FAR else ""), bmesh.new(), random.Random(seed)
+        self.name, self.bm, self.rnd = name + ("", "_far", "_mini")[FAR], bmesh.new(), random.Random(seed)
         self.paint = self.bm.verts.layers.float_color.new("_PAINT")
         self.fx = self.bm.verts.layers.float_color.new("_FX")
         self.stack = [Matrix()]
@@ -35,7 +35,7 @@ class Model:
         """Copy a bmesh into the model with one paint."""
         if FAR and src.verts:
             span = sorted(max(v.co[k] for v in src.verts) - min(v.co[k] for v in src.verts) for k in range(3))
-            if span[1] < .13 and not glow and not keep: src.free(); return
+            if span[1] < (0, .13, .3)[FAR] and not glow and not keep: src.free(); return
         c, M = rgb(col), self.stack[-1]
         flip = M.determinant() < 0
         vs = []
@@ -51,7 +51,7 @@ class Model:
 
     def box(self, w, d, h, x=0, y=0, z=0, col=CREAM, bevel=.05, seg=2, taper=1, **fx):
         """Base centre at (x, y, z)."""
-        b = bmesh.new(); bmesh.ops.create_cube(b, size=1); bevel = 0 if FAR and max(w, d, h) < 2 else bevel; seg = 1 if FAR else seg
+        b = bmesh.new(); bmesh.ops.create_cube(b, size=1); bevel = 0 if FAR and max(w, d, h) < (0, 2, 9)[FAR] else bevel; seg = 1 if FAR else seg
         for v in b.verts:
             k = taper if v.co.z > 0 else 1
             v.co = Vector((v.co.x * w * k + x, v.co.y * d * k + y, (v.co.z + .5) * h + z))
@@ -59,7 +59,7 @@ class Model:
         self.add(b, col, **fx)
 
     def lathe(self, prof, x=0, y=0, z=0, seg=32, col=CREAM, a0=0, a1=None, sx=1, sy=1, **fx):
-        seg = max(7, seg // 2) if FAR and seg > 8 else seg; b = bmesh.new(); full = a1 is None; n = seg if full else seg + 1; a1 = 2 * math.pi if full else a1
+        seg = max(7, seg // (1, 2, 3)[FAR]) if FAR and seg > 8 else seg; b = bmesh.new(); full = a1 is None; n = seg if full else seg + 1; a1 = 2 * math.pi if full else a1
         rings = []
         for r, h in prof:
             if r < 1e-4: rings.append([b.verts.new((x, y, z + h))] * n)
@@ -102,6 +102,9 @@ class Model:
     def slab(self, poly, depth, x=0, y=0, z=0, col=CREAM, bevel=.03, **fx):
         """Outline in the X-Z plane, `depth` along Y, centred on y."""
         b = bmesh.new(); f = b.faces.new([b.verts.new((x + p[0], y - depth / 2, z + p[1])) for p in poly])
+        if FAR == 2 and depth < .2:  # a window from a street away: its front is all there is
+            if f.normal.y > 0 or (f.normal_update() or f.normal.y > 0): f.normal_flip()
+            self.add(b, col, **fx); return
         ex = bmesh.ops.extrude_face_region(b, geom=[f]); bmesh.ops.translate(b, vec=(0, depth, 0), verts=[e for e in ex["geom"] if isinstance(e, bmesh.types.BMVert)])
         bmesh.ops.recalc_face_normals(b, faces=b.faces)
         if bevel:

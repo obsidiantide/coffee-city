@@ -464,11 +464,12 @@ def plinth():
     return m.finish()
 
 if __name__ == "__main__":
-    town = lambda: (croissant(), boat(), bush(), gondola(), cup_house(), cup_tower(), cezve(), moka(), sugar(), press(), armudu(),
+    town = lambda: (croissant(), boat(), kit.FAR < 2 and bush(), gondola(), cup_house(), cup_tower(), cezve(), moka(), sugar(), kit.FAR < 2 and press(), armudu(),
         house("wafer2", 31, 2.7, 2.5, 2, "wafer", 3), house("wafer3", 32, 2.4, 2.4, 3, "wafer", 2), house("choc3", 33, 3.2, 2.6, 3, "choc", 3),
         house("choc4", 34, 2.8, 2.6, 4, "choc", 3), house("arch3", 35, 3.4, 2.8, 3, "arch", 3), house("arch2", 36, 2.6, 2.6, 2, "arch", 2),
-        clock(), roastery(), tree("tree1", 41, LEAF), tree("tree2", 42, "2f7a3b"), lamp())
-    town(); kit.FAR = True; town(); kit.FAR = False
+        kit.FAR < 2 and (clock(), roastery()), tree("tree1", 41, LEAF), tree("tree2", 42, "2f7a3b"), lamp())
+    for kit.FAR in (0, 1, 2): town()
+    kit.FAR = 0
     flame(); hand("hourhand", .95, .12); hand("minutehand", 1.35, .08); donut(); wheelbase(); pourer(); gantry(); cafe()
     terrace(); kiosk(); plinth()
     export(os.path.join(RAW, "city.glb"))

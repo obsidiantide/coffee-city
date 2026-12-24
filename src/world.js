@@ -57,8 +57,8 @@ function frondGeometry() {
 
 export async function createWorld(canvas, base, mark, onStep = () => {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const ratio = Math.min(devicePixelRatio, 2);
-  renderer.setPixelRatio(ratio); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+  const full = Math.min(devicePixelRatio, 2);
+  renderer.setPixelRatio(full); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   renderer.info.autoReset = false;
   const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2('#fff', .003);
@@ -106,15 +106,15 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
   for (const k of ['plinth', 'roastery', 'clock', 'wheelbase', 'gantry']) { const [x, z, r] = PLAN.marks[k]; list.push({ g: k, x, z, r, s: 1, t: 'ffffff' }); }
   PLAN.flames.forEach(([x, z, s, r]) => list.push({ g: 'flame', x, z, r, s, t: 'ffffff' }));
   PLAN.bridges.forEach(([x, z, r, s]) => list.push({ g: 'croissant', x, z, r, s, t: 'ffffff' }));
-  const kinds = [...new Set(list.map((i) => i.g))].flatMap((k) => (S[k + '_far'] ? [k, k + '_far'] : [k])), sum = (f) => kinds.reduce((n, k) => n + f(S[k]), 0);
+  const kinds = [...new Set(list.map((i) => i.g))].flatMap((k) => [k, k + '_far', k + '_mini'].filter((n) => S[n])), sum = (f) => kinds.reduce((n, k) => n + f(S[k]), 0);
   const city = new THREE.BatchedMesh(list.length, sum((g) => g.attributes.position.count), sum((g) => g.index.count), live);
   const ids = Object.fromEntries(kinds.map((k) => { S[k].computeBoundingSphere(); return [k, city.addGeometry(S[k])]; }));
   const m4 = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), eul = new THREE.Euler();
   const place = (x, y, z, r, s) => m4.compose(pos.set(x, y, z), quat.setFromAxisAngle(UP, r), scl.setScalar(s));
   for (const i of list) { const id = city.addInstance(ids[i.g]); city.setMatrixAt(id, place(i.x, QUAY - .02, i.z, i.r, i.s)); city.setColorAt(id, C('#' + i.t)); }
   // far away, the same building without window bars and railings: they are thinner than a pixel there
-  const swaps = list.map((i, id) => ({ id, x: i.x, z: i.z, near: ids[i.g], far: ids[i.g + '_far'], isFar: false })).filter((i) => i.far !== undefined);
-  const detail = () => { const c = camera.position; for (const i of swaps) { const d = Math.hypot(i.x - c.x, i.z - c.z, c.y - 3), far = i.isFar ? d > 26 : d > 28; if (far !== i.isFar) { i.isFar = far; city.setGeometryIdAt(i.id, far ? i.far : i.near); } } };
+  const swaps = list.map((i, id) => ({ id, x: i.x, z: i.z, sizes: ['', '_far', '_mini'].map((n) => ids[i.g + n] ?? ids[i.g + '_far']), at: 0 })).filter((i) => i.sizes[1] !== undefined);
+  const detail = () => { const c = camera.position; for (const i of swaps) { const d = Math.hypot(i.x - c.x, i.z - c.z, c.y - 3), at = d > (i.at > 1 ? 58 : 61) ? 2 : d > (i.at > 0 ? 26 : 28) ? 1 : 0; if (at !== i.at) city.setGeometryIdAt(i.id, i.sizes[(i.at = at)]); } };
   // what the coffee mirrors: the same city in its far-side version, only what stands close enough to be seen in the ripples
   const mirrored = list.filter((i) => !['bush', 'terrace', 'kiosk'].includes(i.g)), far = (k) => S[k + '_far'] ?? S[k], mk = [...new Set(mirrored.map((i) => i.g))], msum = (f) => mk.reduce((n, k) => n + f(far(k)), 0);
   const twin = new THREE.BatchedMesh(mirrored.length, msum((g) => g.attributes.position.count), msum((g) => g.index.count), live), mids = Object.fromEntries(mk.map((k) => [k, twin.addGeometry(far(k))]));
@@ -202,7 +202,8 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
   const speckle = canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { const v = 70 + rnd() * 120; g.fillStyle = `rgba(${v},${v},${v},.55)`; g.beginPath(); g.arc(rnd() * w, rnd() * h, rnd() * 2.6, 0, 7); g.fill(); } }); speckle.colorSpace = THREE.NoColorSpace;
   const skin = () => new THREE.MeshStandardMaterial({ color: '#5a2c12', roughness: .32, bumpMap: speckle, bumpScale: 2 }), flesh = () => new THREE.MeshStandardMaterial({ color: '#a8713f', roughness: .75, bumpMap: speckle, bumpScale: 3 });
   beanG.traverse((o) => { if (!o.isMesh) return; const p = o.geometry.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) uv.set([p.getX(i) * .9 + p.getZ(i) * .5, p.getY(i) * .9 + p.getZ(i) * .5], i * 2); o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); });
-  const makeBean = (a, b) => { const root = beanG.clone(true); root.traverse((o) => { if (o.isMesh) { o.material = o.material.name === 'Cut' ? b : a; o.castShadow = false; } }); return { root, l: root.getObjectByName('BeanL'), r: root.getObjectByName('BeanR'), a, b }; };
+  const makeBean = (a, b) => { const root = beanG.clone(true); root.traverse((o) => { if (o.isMesh) { o.material = o.material.name === 'Cut' ? b : a; o.castShadow = false; } }); const lo = beanLoG.clone(true), l = root.getObjectByName('BeanL'), r = root.getObjectByName('BeanR'); lo.traverse((o) => { if (o.isMesh) o.material = a; }); root.add(lo);
+    return { root, l, r, a, b, detail(open) { const whole = open < .001 && camera.position.distanceTo(root.position) > 95; lo.visible = whole; l.visible = r.visible = !whole; } }; };
   const bean = makeBean(skin(), flesh()); const [px, pz] = PLAN.marks.plinth; bean.root.position.set(px, 5.2, pz); bean.root.scale.setScalar(2.9); scene.add(bean.root);
   const inside = new THREE.Group(); inside.add(markG.clone(true)); inside.position.copy(bean.root.position); scene.add(inside);
   // roast: one bean in the spotlight, a spiral of others from the hopper into the tray
@@ -266,7 +267,8 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
   function ripple(x = 0, z = 0) { U.uWave.value.x = x; U.uWave.value.y = z; } void ripple;
 
   /* ---------- size ---------- */
-  function resize(k = 1) { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); cam.resize(k); haloU.uH.value = innerHeight * ratio; water.resize(innerWidth * ratio * .42, innerHeight * ratio * .42); }
+  let zoom = 1, ratio = full;
+  function resize(k = zoom) { zoom = k; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); cam.resize(k); haloU.uH.value = innerHeight * ratio; water.resize(innerWidth * ratio * .42, innerHeight * ratio * .42); }
   resize();
 
   /* ---------- frame ---------- */
@@ -300,7 +302,7 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
     const p1 = s.p[1], open = smoothstep(p1, .34, .72), go = smoothstep(p1, -.2, .5), B = bean.root;
     B.position.y = 5.25 + Math.sin(t * .9) * .1; B.rotation.set(0, lerp(-2.9, -.68, go) + Math.sin(t * .5) * .06, -.16 * (1 - open));
     for (const [half, q] of [[bean.l, -1], [bean.r, 1]]) { half.position.set(q * open * 1.08, 0, -open * .3); half.rotation.set(0, q * open * 1.0, q * open * .15); }
-    inside.visible = open > .02; inside.scale.setScalar(.01 + open * 2.35); inside.position.set(px, B.position.y, pz); inside.rotation.y = -.68 + (1 - open) * -2.6 + Math.sin(t * .7) * .12; inside.position.x += Math.sin(-.68) * open * 1.1; inside.position.z += Math.cos(-.68) * open * 1.1;
+    bean.detail(open); roastBean.detail(0); inside.visible = open > .02; inside.scale.setScalar(.01 + open * 2.35); inside.position.set(px, B.position.y, pz); inside.rotation.y = -.68 + (1 - open) * -2.6 + Math.sin(t * .7) * .12; inside.position.x += Math.sin(-.68) * open * 1.1; inside.position.z += Math.cos(-.68) * open * 1.1;
     /* roast */
     const p2 = s.p[2], k = smoothstep(p2, .12, .85); roastAt(k, roastBean.a.color); roastBean.b.color.copy(roastBean.a.color).offsetHSL(0, 0, .1); roastBean.a.roughness = lerp(.62, .2, k);
     roastBean.root.position.set(TRAY.x, TRAY.y + 2.5 + Math.sin(t) * .1, TRAY.z); roastBean.root.rotation.set(.12, p2 * 6.283 + t * .15 - .6, -.32); roastBean.root.visible = s.section >= 1 && s.section <= 3;
@@ -319,6 +321,15 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
     renderer.render(scene, camera);
   }
 
+  // A graphics card that cannot keep up gets slightly fewer pixels, never simpler models. Judged by the frames actually shown.
+  const lowest = Math.min(full, Math.max(1, full * .7)), pace = [];
+  function keepUp(ms) {
+    if (ms > 120 || ratio <= lowest) { pace.length = 0; return; } // a hidden tab or a one-off pause says nothing about the card
+    pace.push(ms); if (pace.length < 45) return;
+    const typical = pace.sort((a, b) => a - b)[27]; pace.length = 0;
+    if (typical > 18.5) { ratio = Math.max(lowest, ratio * (typical > 26 ? .8 : .9)); resize(); }
+  }
+
   /* compile and upload everything while the loader is on screen */
   async function warmUp(s) {
     const pause = () => new Promise((r) => setTimeout(r, 0)), shown = new Map(); scene.traverse((o) => shown.set(o, o.visible));
@@ -327,5 +338,5 @@ export async function createWorld(canvas, base, mark, onStep = () => {}) {
     water.reflect(camera, []); onStep(); await pause();
     shown.forEach((v, o) => (o.visible = v)); first = true;
   }
-  return { render, resize, warmUp, burst, sugar, sprinkle, serve, camera, parts: { renderer, scene, city, twin, water, dome, vapour, sun }, info: () => ({ ratio, programs: renderer.info.programs.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
+  return { render, resize, keepUp, warmUp, burst, sugar, sprinkle, serve, camera, parts: { renderer, scene, city, twin, water, dome, vapour, sun }, info: () => ({ ratio, programs: renderer.info.programs.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
 }
