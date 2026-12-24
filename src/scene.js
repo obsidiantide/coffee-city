@@ -54,7 +54,8 @@ function frondGeometry() {
 
 export async function createScene(canvas, models, mark) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  let ratio = Math.min(devicePixelRatio, 1.5);
+  renderer.setPixelRatio(ratio);
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   const scene = new THREE.Scene();
@@ -65,7 +66,7 @@ export async function createScene(canvas, models, mark) {
   const rim = new THREE.DirectionalLight('#9fd6a8', 1.1); rim.position.set(6, 2, -4); scene.add(rim);
 
   const loader = new GLTFLoader();
-  const [bean, cupG, saucerG, markG] = await Promise.all(['bean', 'cup', 'saucer', 'mark'].map((n) => loader.loadAsync(models + n + '.glb').then((g) => g.scene)));
+  const [bean, cupG, saucerG, markG, beanLo] = await Promise.all(['bean', 'cup', 'saucer', 'mark', 'beanlo'].map((n) => loader.loadAsync(models + n + '.glb').then((g) => g.scene)));
   const groups = Array.from({ length: 6 }, () => { const g = new THREE.Group(); g.visible = false; scene.add(g); return g; });
   const [g1, g2, g3, g4, g5, g6] = groups;
   const M = (o) => new THREE.MeshStandardMaterial(o);
@@ -124,9 +125,10 @@ export async function createScene(canvas, models, mark) {
 
   /* 3: roast */
   const bean3 = makeBean(); g3.add(bean3.root);
-  const satellites = Array.from({ length: 14 }, (_, i) => {
-    const b = makeBean().root; b.userData = { a: (i / 14) * Math.PI * 2, r: 2.1 + rnd() * .7, y: (rnd() - .5) * 3.6, s: .14 + rnd() * .2, w: rnd() * 6 }; g3.add(b); return b;
-  });
+  let loGeo; beanLo.traverse((o) => { if (o.isMesh) loGeo = o.geometry; });
+  const satellites = Array.from({ length: 14 }, (_, i) => ({ a: (i / 14) * Math.PI * 2, r: 2.1 + rnd() * .7, y: (rnd() - .5) * 3.6, s: .14 + rnd() * .2, w: rnd() * 6 }));
+  const flock = new THREE.InstancedMesh(loGeo, M({ color: '#4a2410', roughness: .42 }), satellites.length); flock.frustumCulled = false; g3.add(flock);
+  const dummy = new THREE.Object3D();
   const smoke = makeSteam(16, .5, 3.6, .9); smoke.position.set(-1.6, .2, -.5); g3.add(smoke);
   const roasts = ['#c2935a', '#7c4a22', '#24100a'].map((c) => new THREE.Color(c));
 
@@ -202,8 +204,7 @@ export async function createScene(canvas, models, mark) {
     const shade = new THREE.Mesh(new THREE.ConeGeometry(.3, .28, 32, 1, true), M({ color: '#1d4a2b', roughness: .4, side: THREE.DoubleSide })); shade.position.set(x, 1.12, -.1); shop.add(shade);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(.09, 16, 16), M({ color: '#fff3d0', emissive: '#ffc066' })); bulb.position.set(x, .98, -.1); shop.add(bulb);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.set(x, .9, .05); glow.scale.setScalar(1.9); shop.add(glow);
-    const light = new THREE.PointLight('#ffb866', 0, 5); light.position.set(x, .75, -.2); shop.add(light);
-    bulbs.push({ bulb, glow, light });
+    bulbs.push({ bulb, glow });
   }
   const sun = new THREE.Mesh(new THREE.SphereGeometry(.34, 32, 32), new THREE.MeshBasicMaterial({ color: '#ffe3a0' })); sun.position.z = -3; g5.add(sun);
   const starPos = []; for (let i = 0; i < 160; i++) starPos.push((rnd() - .5) * 16, rnd() * 5 - .8, -4);
@@ -215,20 +216,83 @@ export async function createScene(canvas, models, mark) {
   set6.add(saucer6, cup6, steam6, sh6);
   const ferns6 = ferns(ringSpots.filter((s) => s[1] < -3)); ferns6.forEach((f) => { f.position.z -= 1; f.position.y -= 1.1; }); g6.add(...ferns6);
 
-  let ppu = 1, W = 1, H = 1;
-  const resize = () => { W = innerWidth; H = innerHeight; renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix();
+  /* trick 1: a handful of beans from wherever you click */
+  const N = 90, rain = new THREE.InstancedMesh(loGeo, M({ color: '#ffffff', roughness: .4 }), N); rain.frustumCulled = false; scene.add(rain);
+  const drops = Array.from({ length: N }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), s: 0, w: 0 }));
+  const tint = ['#4a2410', '#6b3816', '#2c1409', '#8a5530'].map((c) => new THREE.Color(c));
+  drops.forEach((d, i) => { dummy.scale.setScalar(0); dummy.updateMatrix(); rain.setMatrixAt(i, dummy.matrix); rain.setColorAt(i, tint[i % 4]); });
+  let next = 0, flying = 0, spinMark = 0;
+  function burst(px, py, count = 16) {
+    const x = (px - W / 2) / ppu, y = (H / 2 - py) / ppu, k = (camera.position.z - 1.5) / camera.position.z;
+    for (let i = 0; i < count; i++) { const d = drops[next++ % N], a = rnd() * Math.PI * 2, v = 1.5 + rnd() * 3.5;
+      d.life = 2.2; d.p.set(x * k, y * k, 1.5); d.v.set(Math.cos(a) * v, Math.sin(a) * v + 2.5, (rnd() - .3) * 2.5); d.r.set(rnd() * 6, rnd() * 6, rnd() * 6); d.s = .11 + rnd() * .12; d.w = (rnd() - .5) * 14; }
+    flying = 2.3;
+  }
+  const spin = () => (spinMark = 1);
+
+  /* trick 2: sugar cubes into the cup */
+  const sugarMat = M({ color: '#fffdf4', roughness: .85, bumpMap: speckle, bumpScale: 2 });
+  const cubes = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(.26, .2, .26), sugarMat); m.visible = false; m.userData.t = -1; cup4.add(m); return m; });
+  const dropMat = M({ color: '#8a4c1f', roughness: .2 });
+  const splash = Array.from({ length: 22 }, (_, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(.035 + (i % 3) * .012, 8, 8), dropMat); m.visible = false; cup4.add(m); return m; });
+  const ripple = new THREE.Mesh(new THREE.TorusGeometry(1, .02, 6, 64), M({ color: '#f3dcae', roughness: .3, transparent: true })); ripple.rotation.x = -Math.PI / 2; ripple.visible = false; cup4.add(ripple);
+  let cube = 0, hit = 9;
+  const sugar = () => { const m = cubes[cube++ % cubes.length]; m.userData = { t: 0, x: (rnd() - .5) * .7, z: (rnd() - .5) * .7, w: 3 + rnd() * 5 }; m.visible = true; };
+  function stepSugar(dt, level, lemon) {
+    for (const m of cubes) { const u = m.userData; if (u.t < 0) continue; u.t += dt;
+      const y = level + 2.6 - 7 * u.t * u.t;
+      if (y > level - .2) { m.position.set(u.x, y, u.z); m.rotation.set(u.t * u.w, u.t * u.w * .7, .3); }
+      else { u.t = -1; m.visible = false; hit = 0; splash.forEach((d, i) => { const a = (i / splash.length) * 6.283; d.userData = { x: u.x, z: u.z, vx: Math.cos(a) * (.35 + rnd() * .5), vz: Math.sin(a) * (.35 + rnd() * .5), vy: 1.6 + rnd() * 1.8 }; }); }
+    }
+    hit += dt;
+    dropMat.color.set(lemon ? '#f7cf52' : '#8a4c1f');
+    for (const d of splash) { const u = d.userData, y = level + (u.vy || 0) * hit - 5 * hit * hit; d.visible = hit < .8 && y > level - .05; if (d.visible) d.position.set(u.x + u.vx * hit, y, u.z + u.vz * hit); }
+    ripple.visible = hit < .7; if (ripple.visible) { ripple.position.y = level + .012; ripple.scale.setScalar(.1 + hit * 1.05); ripple.material.opacity = 1 - hit / .7; }
+  }
+
+  /* trick 3: the city from the logo grows out of the last cup */
+  const windows = canvasTex(64, 128, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0, 64, 128); for (let y = 6; y < 124; y += 11) for (let x = 6; x < 60; x += 13) if (rnd() > .35) { g.fillStyle = '#ffd68a'; g.fillRect(x, y, 6, 6); } });
+  const tower = M({ color: '#6a3413', roughness: .35, emissive: '#ffffff', emissiveMap: windows, emissiveIntensity: .9 });
+  const city = new THREE.Group(); cup6.add(city);
+  const addTower = (geo, x, z, h, lag) => { const m = new THREE.Mesh(geo, tower); m.position.set(x, 1.02, z); m.userData = { h, lag }; city.add(m); return m; };
+  for (const [x, z, w, h] of [[-.62, .1, .16, .5], [-.46, -.28, .15, .78], [-.3, .3, .14, .42], [-.14, -.46, .16, .7], [.02, .42, .13, .36], [.42, .28, .15, .55], [.6, -.08, .16, .46], [.34, -.44, .14, .64], [-.52, .36, .12, .3], [.18, .05, .12, .9]])
+    addTower(new THREE.BoxGeometry(w, 1, w).translate(0, .5, 0), x, z, h, rnd() * .35);
+  const flame = new THREE.LatheGeometry([[.001, 0], [.12, .02], [.145, .25], [.125, .55], [.07, .84], [.001, 1]].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+  { const p = flame.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + .13 * p.getY(i) ** 2); flame.computeVertexNormals(); }
+  [[-.2, -.08, 1.15], [.12, -.3, 1.0], [.36, -.02, .9]].forEach(([x, z, h], i) => (addTower(flame, x, z, h, .15 + i * .08).rotation.y = i * 2.1));
+  const brew = new THREE.Mesh(new THREE.CircleGeometry(.93, 64), coffeeMat); brew.rotation.x = -Math.PI / 2; brew.position.y = 1.03; cup6.add(brew);
+
+  let ppu = 1, W = 1, H = 1, last = 0;
+  // k is the page zoom; the view keeps the same framing as the scaled layout
+  const resize = (k = 1) => { W = innerWidth; H = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); camera.aspect = W / H;
+    camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(15)) * (H / k) / 945)); camera.updateProjectionMatrix();
     ppu = H / (2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))); };
-  resize(); addEventListener('resize', resize);
+  resize();
+  const lower = () => { if (ratio <= .85) return false; ratio = Math.max(.85, ratio - .2); renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); return true; };
+  // compile every shader and upload every texture before the first scroll
+  function warmUp() {
+    const hidden = []; scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    liquid.material = lemonMat; renderer.compile(scene, camera); renderer.render(scene, camera);
+    liquid.material = coffeeMat; renderer.compile(scene, camera); renderer.render(scene, camera);
+    hidden.forEach((o) => (o.visible = false));
+  }
 
   /* s: { section, p[6], mouse{x,y}, spin, fill, drink, sweet, hour, slot } ; t: seconds */
   function render(s, t) {
+    const dt = clamp(t - last, 0, .05); last = t;
     groups.forEach((g, i) => (g.visible = i === s.section));
+    spinMark = Math.max(0, spinMark - dt * .9);
+    rain.visible = flying > 0;
+    if (flying > 0) { flying -= dt;
+      drops.forEach((d, i) => { if (d.life > 0) { d.life -= dt; d.v.y -= 9.5 * dt; d.p.addScaledVector(d.v, dt); d.r.x += d.w * dt; d.r.y += d.w * .6 * dt; }
+        dummy.position.copy(d.p); dummy.rotation.set(d.r.x, d.r.y, d.r.z); dummy.scale.setScalar(d.life > 0 ? d.s * Math.min(1, d.life * 2) : 0); dummy.updateMatrix(); rain.setMatrixAt(i, dummy.matrix); });
+      rain.instanceMatrix.needsUpdate = true; }
     const { x: mx, y: my } = s.mouse, p = s.p[s.section];
     if (s.section === 0) {
       const r = s.slot, x = (r.x - W / 2) / ppu, y = (H / 2 - r.y) / ppu, near = Math.max(0, 1 - Math.hypot(mx - (r.x / W * 2 - 1), my - (1 - r.y / H * 2)) * 1.6);
       mark1.position.set(x, y + Math.sin(t * 1.1) * .035, .3);
       mark1.scale.setScalar((r.w / ppu / 2.98) * (1 + near * .09));
-      mark1.rotation.set(-my * .28 + p * .4, mx * .5 + Math.sin(t * .6) * .08 + p * 1.2, 0);
+      mark1.rotation.set(-my * .28 + p * .4, mx * .5 + Math.sin(t * .6) * .08 + p * 1.2 + (spinMark ? (1 - ease(1 - spinMark, 0, 1)) * Math.PI * 2 : 0), 0);
       steam1.position.set(x, y + .7, 0); steam1.userData.tick(t, 1);
       ferns1.forEach((f, i) => { const u = f.userData, out = 1 + p * .12; f.position.x = u.x * out - mx * .08 * (i % 3 + 1); f.position.y = u.y * out - my * .06 * (i % 3 + 1); f.rotation.z = u.rot + Math.sin(t * .7 + i) * .035; });
     } else if (s.section === 1) {
@@ -242,7 +306,8 @@ export async function createScene(canvas, models, mark) {
       const k = ease(p, .08, .88), c = k < .5 ? roasts[0].clone().lerp(roasts[1], k * 2) : roasts[1].clone().lerp(roasts[2], k * 2 - 1);
       skin.color.copy(c); flesh.color.copy(c).offsetHSL(0, 0, .1); skin.roughness = lerp(.62, .2, k); skin.clearcoat = lerp(0, .8, k);
       const B = bean3.root; B.position.set(-1.7, Math.sin(t * .9) * .08, 0); B.scale.setScalar(2.05); B.rotation.set(.1 - my * .15, p * Math.PI * 2 - .25 + mx * .25, -.35);
-      satellites.forEach((b, i) => { const u = b.userData, a = u.a + p * 2.4 + t * .08; b.position.set(-1.7 + Math.cos(a) * u.r, u.y + Math.sin(t + i) * .1, Math.sin(a) * u.r - 1); b.scale.setScalar(u.s); b.rotation.set(t * .4 + u.w, a, u.w); });
+      satellites.forEach((u, i) => { const a = u.a + p * 2.4 + t * .08; dummy.position.set(-1.7 + Math.cos(a) * u.r, u.y + Math.sin(t + i) * .1, Math.sin(a) * u.r - 1); dummy.scale.setScalar(u.s); dummy.rotation.set(t * .4 + u.w, a, u.w); dummy.updateMatrix(); flock.setMatrixAt(i, dummy.matrix); });
+      flock.instanceMatrix.needsUpdate = true; flock.material.color.copy(c);
       smoke.userData.tick(t, k * .65);
     } else {
       skin.color.set('#4a2410'); flesh.color.set('#8a5530'); skin.roughness = .38; skin.clearcoat = .35;
@@ -256,12 +321,13 @@ export async function createScene(canvas, models, mark) {
       liquid.material = lemon ? lemonMat : coffeeMat; extras.visible = lemon && f > .2; extras.position.y = h; slice.visible = lemon && f > .75;
       const pouring = f > .01 && f < .97; stream.visible = pouring; stream.material.color.set(lemon ? '#f0bc2c' : '#5b2b0d'); stream.position.set(0, h + 1.2, 0); stream.scale.set(1, 2.4, 1);
       steam4.userData.tick(t, lemon ? 0 : f);
+      stepSugar(dt, h, lemon);
       sweet.visible = s.sweet > .01; sweet.scale.setScalar(.001 + s.sweet * .9);
     }
     if (s.section === 4) {
       const h = s.hour, night = ease(h, 17, 20.5), day = (h - 8) / 16;
-      room.emissiveIntensity = .06 + night * .2;
-      for (const b of bulbs) { b.light.intensity = .4 + night * 5.5; b.glow.material.opacity = .12 + night * .72; b.bulb.material.emissiveIntensity = .5 + night * 2.4; }
+      room.emissiveIntensity = .08 + night * .42;
+      for (const b of bulbs) { b.glow.material.opacity = .12 + night * .72; b.bulb.material.emissiveIntensity = .5 + night * 2.4; }
       key.intensity = lerp(2.4, .55, night); key.color.set('#fff1d6').lerp(new THREE.Color('#8fa6d8'), night); key.position.set(lerp(-7, 7, day), 3 + Math.sin(day * Math.PI) * 5, 7);
       scene.environmentIntensity = lerp(.55, .2, night);
       sun.position.x = lerp(-6.6, 7.2, day); sun.position.y = .6 + Math.sin(day * Math.PI) * 2.9; sun.material.color.set('#ffd27a').lerp(new THREE.Color('#e8efff'), night);
@@ -273,10 +339,12 @@ export async function createScene(canvas, models, mark) {
       set6.position.set(.05, -1.2, 0); set6.scale.setScalar(1.0); set6.rotation.x = .34 - my * .05;
       cup6.position.y = .02 + (1 - land) * 4.2 + bounce; cup6.rotation.set((1 - land) * .5, -.45 + (1 - land) * 4 + mx * .2, (1 - land) * -.35);
       sh6.scale.setScalar(.4 + land * .6);
-      steam6.position.y = cup6.position.y + 1.3; steam6.userData.tick(t, ease(p, .55, .85));
+      const grow = ease(p, .58, .95); brew.visible = grow > 0; city.visible = grow > 0;
+      for (const m of city.children) { const k = clamp((grow - m.userData.lag) / (1 - m.userData.lag), 0, 1); m.scale.y = Math.max(.001, m.userData.h * (k + Math.sin(k * Math.PI) * .18)); }
+      steam6.position.y = cup6.position.y + 2.1; steam6.userData.tick(t, ease(p, .55, .85) * .7);
       ferns6.forEach((f, i) => { f.rotation.z = f.userData.rot + Math.sin(t * .7 + i) * .035; });
     }
     renderer.render(scene, camera);
   }
-  return { render };
+  return { render, resize, warmUp, lower, burst, spin, sugar, info: () => ({ ratio, programs: renderer.info.programs.length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }) };
 }

@@ -1,7 +1,7 @@
 // node tools/film.cjs <out.mp4> [url] — steps the page's clock and encodes JPEG frames once
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
-const [out = 'walkthrough.mp4', url = 'http://localhost:4317/site.html'] = process.argv.slice(2);
+const [out = 'walkthrough.mp4', url = 'http://localhost:4317/'] = process.argv.slice(2);
 const FPS = 24, ease = (x) => x * x * (3 - 2 * x), lerp = (a, b, k) => a + (b - a) * k;
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

@@ -1,6 +1,6 @@
 // node tools/stills.cjs <outDir> [url] — stills of all six sections and transitions
 const { chromium } = require('playwright');
-const [out = 'shots', url = 'http://localhost:4317/site.html'] = process.argv.slice(2);
+const [out = 'shots', url = 'http://localhost:4317/'] = process.argv.slice(2);
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage({ viewport: { width: 1512, height: 945 } });

@@ -1,22 +1,112 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Coffee City — превью</title>
-<style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#E0E0E0}
-  #box{position:absolute;left:50%;top:50%;width:1512px;height:945px;border-radius:14px;overflow:hidden;
-       box-shadow:0 30px 80px -20px rgba(0,0,0,.28),0 8px 24px rgba(0,0,0,.12)}
-  iframe{border:0;width:1512px;height:945px;display:block}
-</style>
+<meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=1512">
+<title>Coffee City — кофейня в Бакиханове, Баку</title>
+<meta name="description" content="Coffee City: кофе, десерты и лимонады. Баку, Бакиханов, пр. Самед бека Мехмандарова, 122B. 08:00–00:00.">
 </head>
 <body>
-<div id="box"><iframe src="./site.html" title="Coffee City"></iframe></div>
-<script>
-  const box = document.getElementById('box');
-  const fit = () => { const k = Math.min(1, (innerWidth - 64) / 1512, (innerHeight - 64) / 945);
-    box.style.transform = `translate(-50%,-50%) scale(${k})`; };
-  addEventListener('resize', fit); fit();
-</script>
+<div id="bg"></div>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<div id="chrome">
+<header>
+  <a class="brand" href="#" data-go="0">Coffee City</a>
+  <span class="badge"><i></i><b></b></span>
+</header>
+<nav aria-label="Разделы">
+  <button data-go="0">Название</button><button data-go="1">Зерно</button><button data-go="2">Обжарка</button>
+  <button data-go="3">Чашка</button><button data-go="4">Часы</button><button data-go="5">Приходите</button>
+</nav>
+</div>
+
+<main>
+  <section class="s s1">
+    <p class="kicker">Кофейня · Бакиханов, Баку</p>
+    <h1 aria-label="Coffee City"><span class="l1" aria-hidden="true">C<span id="slot"></span>FFEE</span><span class="l2" aria-hidden="true">CITY</span></h1>
+    <p class="sub">Кофе, десерты и лимонады на проспекте Самед бека Мехмандарова</p>
+    <p class="hint">Листайте вниз · кликните, и посыплются зёрна</p>
+  </section>
+
+  <section class="s s2">
+    <div class="col">
+      <p class="kicker">02 · Зерно</p>
+      <h2>Всё начинается<br>с зерна</h2>
+      <p>Листайте дальше, и оно раскроется. Внутри знак Coffee City: чашка, в которой помещается целый город.</p>
+    </div>
+  </section>
+
+  <section class="s s3">
+    <div class="col right">
+      <p class="kicker">03 · Обжарка</p>
+      <h2>От светлой<br>к тёмной</h2>
+      <ol class="notes">
+        <li><b>Светлая</b><span>яркая кислинка, цитрус, цветы</span></li>
+        <li><b>Средняя</b><span>карамель, орех, ровный баланс</span></li>
+        <li><b>Тёмная</b><span>горький шоколад, дымок, плотное тело</span></li>
+      </ol>
+      <div class="roast"><i></i></div>
+      <p class="small">Так обычно меняется вкус зерна по мере обжарки.</p>
+    </div>
+  </section>
+
+  <section class="s s4">
+    <div class="col">
+      <p class="kicker">04 · Чашка</p>
+      <h2>Что вам<br>налить?</h2>
+      <div class="pick" role="group" aria-label="Напиток">
+        <button data-drink="coffee" aria-pressed="true">Кофе</button>
+        <button data-drink="lemonade" aria-pressed="false">Лимонад</button>
+      </div>
+      <div class="extras"><label class="sweet"><input type="checkbox" id="sweet"> и десерт к нему</label>
+      <button type="button" id="sugar">Кинуть сахар <b>0</b></button></div>
+      <p><a class="cta" id="order" target="_blank" rel="noopener">Заказать в WhatsApp</a></p>
+      <p class="small">или по телефону <a id="call"></a></p>
+    </div>
+    <div id="drag" title="Потяните, чтобы повернуть"></div>
+    <p class="turn">Потяните чашку, чтобы повернуть</p>
+  </section>
+
+  <section class="s s5">
+    <div class="col">
+      <p class="kicker">05 · Часы работы</p>
+      <h2 class="clock">08:00</h2>
+      <p class="part">Утро. Первая чашка.</p>
+      <p class="hours">Открыто с 08:00 до 00:00</p>
+    </div>
+  </section>
+
+  <section class="s s6">
+    <div class="col">
+      <p class="kicker">06 · Приходите</p>
+      <h2>Чашка ждёт<br>на блюдце</h2>
+      <p class="badge big"><i></i><b></b></p>
+      <dl>
+        <dt>Адрес</dt><dd class="addr"></dd>
+        <dt>Телефон</dt><dd class="phones"></dd>
+        <dt>Instagram</dt><dd><a class="ig" target="_blank" rel="noopener"></a></dd>
+        <dt>Google Maps</dt><dd><span class="rating"></span></dd>
+      </dl>
+      <p class="row"><a class="cta wa" target="_blank" rel="noopener">WhatsApp</a><a class="cta ghost map" target="_blank" rel="noopener">Построить маршрут</a></p>
+    </div>
+    <a class="plan map" target="_blank" rel="noopener" aria-label="Открыть в Google Maps">
+      <svg viewBox="0 0 360 430">
+        <g class="blocks"><rect x="18" y="30" width="86" height="96"/><rect x="28" y="150" width="70" height="80"/><rect x="24" y="300" width="96" height="100"/><rect x="236" y="22" width="100" height="70"/><rect x="262" y="118" width="80" height="96"/><rect x="270" y="262" width="72" height="140"/><rect x="142" y="330" width="70" height="80"/></g>
+        <path class="road side" d="M-20 318 L380 176"/>
+        <path class="road side" d="M-20 118 L380 -24"/>
+        <path class="road main" d="M70 -20 L282 450"/>
+        <text transform="translate(128 76) rotate(65.7)">пр. Самед бека Мехмандарова</text>
+        <text transform="translate(258 213) rotate(-19.5)">ул. Али Керима</text>
+        <g transform="translate(152 205)"><circle class="pulse" r="20"/><circle r="10" class="pin"/></g>
+        <text class="name" x="30" y="190">Coffee City</text>
+        <text class="note" x="18" y="422">схема, не в масштабе</text>
+      </svg>
+    </a>
+  </section>
+</main>
+
+<canvas id="wipe" aria-hidden="true"></canvas>
+<div id="spacer"></div>
+<script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -28,7 +28,7 @@ def material(name, color, rough):
     b.inputs["Roughness"].default_value = rough
     return m
 
-def bean_half(side, mat, inner, n=96, m=64):
+def bean_half(side, mat, inner, n=96, m=64):  # n along, m around
     # length along Z (Blender up), flat grooved face toward -Y (glTF +Z, the camera).
     A, C, BACK, FRONT = 0.69, 1.0, 0.54, 0.30
     crease = lambda t: 0.085 * math.sin(t * math.pi * 1.15) * (1 - t * t)
@@ -137,3 +137,15 @@ for i, p in enumerate(mark["brown"]):
     d = 0.11 + 0.0008 * (i % 5)
     prism(f"Ink{i}", p, -d, d, brown, 0.008)
 export("mark")
+
+# ---- one light-weight whole bean for the flocks (instanced on the page)
+reset()
+roast = material("Roast", (0.09, 0.035, 0.012), 0.38)
+halves = [bean_half(side, roast, roast, n=20, m=14) for side in (-1, 1)]
+for o in halves:
+    o.data.materials.clear(); o.data.materials.append(roast)
+    for p in o.data.polygons: p.material_index = 0
+    o.select_set(True)
+bpy.context.view_layer.objects.active = halves[0]
+bpy.ops.object.join()
+export("beanlo")
